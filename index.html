@@ -3030,8 +3030,8 @@ async function triggerVentasSync(){
     if(r.status===429){
       toast(`Se sincronizó hace poco — esperá ${data.waitSec||60}s y volvé a apretar`,'error');
     } else if(r.ok && data.ok){
-      toast('🔄 Sincronizando con Entelequia y MercadoLibre... (~1 min)');
-      setTimeout(()=>loadVentasBelgrano(false),55000);
+      toast('🔄 Sincronizando con Entelequia y MercadoLibre... (~1-2 min)');
+      esperarFinSync(Date.now());
     } else {
       toast('No se pudo forzar la sincronización, va a correr en la próxima corrida horaria','error');
     }
@@ -3040,6 +3040,23 @@ async function triggerVentasSync(){
   }finally{
     vbSyncTriggering=false;
   }
+}
+
+// Después de disparar el sync: chequea cada 8 s si terminó (sync_status.last_success_at
+// lo pone run.py al final de la corrida) y recién ahí recarga la tabla. Antes recargaba
+// una sola vez a los 55 s, pero la corrida tarda ~1,5 min y se veía sin cambios.
+let vbEsperaSync=null;
+function esperarFinSync(desdeMs){
+  clearInterval(vbEsperaSync);
+  const tope=desdeMs+5*60*1000;
+  vbEsperaSync=setInterval(async()=>{
+    try{
+      const [st]=await supa.get('sync_status','id=eq.main&select=last_success_at');
+      const fin=st&&st.last_success_at?new Date(st.last_success_at).getTime():0;
+      if(fin>desdeMs){clearInterval(vbEsperaSync);loadVentasBelgrano(false);toast('✅ Ventas actualizadas');return}
+    }catch(e){}
+    if(Date.now()>tope){clearInterval(vbEsperaSync);loadVentasBelgrano(false)}
+  },8000);
 }
 
 async function loadVentasBelgrano(manual=false){
